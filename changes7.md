@@ -146,3 +146,21 @@
   Node's single-threaded event loop processes the two `toggle-bookmark` messages sequentially: the first toggles the ID on (or off) and the second immediately toggles it back. Both clients converge to the same final state, though the second user's intent may be inverted (which is why explicit `add`/`remove` actions are safer than `toggle` in larger systems).
 - **How could the server attach a version number if the application later needed to detect stale writes?**
   The server can keep a monotonically increasing integer `version` incremented on every state change and include it in `workspace-state` and `bookmarks-updated`. Clients send back their last-seen `baseVersion` with each write; if `baseVersion !== serverVersion`, the server detects a stale write and can reject it or notify the client.
+
+---
+
+## Demo 8 — Disconnect and reconnect
+
+### What was implemented
+- Updated `src/context/BookmarkContext.tsx` to track connection status (`Live`, `Reconnecting…`, `Disconnected`), attempt **one automatic reconnect** after a 2-second delay on an unexpected `close`, and explicitly send `{ type: "request-state" }` once reconnected so the client re-synchronizes with the server's current bookmark set.
+- Exposed a manual `reconnect()` helper for retrying after a failed automatic reconnect.
+- Updated `src/components/workspace/WorkspaceView.tsx` to display a color-coded status pill (`Live`, `Reconnecting…`, `Disconnected`) and a `Reconnect` button when `Disconnected`.
+
+### Questions & Answers
+
+- **Why must a reconnect request the current state instead of assuming the browser did not miss anything?**
+  While the client was disconnected, other users may have toggled bookmarks or the server may have restarted with a fresh in-memory state. Requesting `workspace-state` on reconnect guarantees the client catches up to the authoritative state.
+- **What should the user see while the app is disconnected, and why should local bookmark clicks be handled deliberately during that period?**
+  The user should see a clear `Reconnecting…` or `Disconnected` status indicator, and bookmark toggle buttons should be disabled (or rejected with a warning) so the UI never misleads the user into thinking a bookmark was saved when it could not be sent to the server.
+- **What would a heartbeat detect that browser `close` and `error` events might not detect promptly?**
+  A "half-open" TCP connection (e.g., silent Wi-Fi drop, unplugged router, or frozen peer where no TCP FIN/RST packet is ever received). Without a periodic ping/pong heartbeat, the browser may believe the socket is still open for minutes before firing `close`/`error`.

@@ -19,6 +19,7 @@ export interface BookmarkContextValue {
   wsStatus: WsConnectionStatus;
   myName: string | null;
   onlineNames: string[];
+  reconnect: () => void;
 }
 
 export const BookmarkContext = createContext<BookmarkContextValue | undefined>(undefined);
@@ -36,9 +37,18 @@ export const BookmarkProvider: React.FC<BookmarkProviderProps> = ({
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('Connecting…');
   const [myName, setMyName] = useState<string | null>(null);
   const [onlineNames, setOnlineNames] = useState<string[]>([]);
-  const wsRef = useRef<WebSocket | null>(null);
 
-  useEffect(() => {
+  const wsRef = useRef<WebSocket | null>(null);
+  const isUnmountingRef = useRef(false);
+  const hasTriedAutoReconnectRef = useRef(false);
+  const reconnectTimerRef = useRef<number | null>(null);
+
+  const connect = useCallback((isReconnect: boolean) => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${protocol}//${window.location.host}/ws`;
     const ws = new WebSocket(wsUrl);
@@ -46,7 +56,14 @@ export const BookmarkProvider: React.FC<BookmarkProviderProps> = ({
 
     ws.addEventListener('open', () => {
       console.log('[WS Client] open:', wsUrl);
+      hasTriedAutoReconnectRef.current = false;
       setWsStatus('Live');
+
+      if (isReconnect) {
+        const req: ClientMessage = { type: 'request-state' };
+        ws.send(JSON.stringify(req));
+        console.log('[WS Client] Reconnected — sent request-state');
+      }
     });
 
     ws.addEventListener('message', (event) => {
@@ -79,15 +96,42 @@ export const BookmarkProvider: React.FC<BookmarkProviderProps> = ({
 
     ws.addEventListener('close', (event) => {
       console.log(`[WS Client] close: code=${event.code}, wasClean=${event.wasClean}`);
-      setWsStatus('Disconnected');
       setOnlineNames([]);
+      if (isUnmountingRef.current) return;
+
+      if (!hasTriedAutoReconnectRef.current) {
+        hasTriedAutoReconnectRef.current = true;
+        setWsStatus('Reconnecting…');
+        console.log('[WS Client] Scheduling one automatic reconnect in 2000ms…');
+        reconnectTimerRef.current = window.setTimeout(() => {
+          connect(true);
+        }, 2000);
+      } else {
+        setWsStatus('Disconnected');
+      }
     });
+  }, []);
+
+  useEffect(() => {
+    isUnmountingRef.current = false;
+    connect(false);
 
     return () => {
-      ws.close(1000, 'Provider unmounted');
+      isUnmountingRef.current = true;
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      wsRef.current?.close(1000, 'Provider unmounted');
       wsRef.current = null;
     };
-  }, []);
+  }, [connect]);
+
+  const reconnect = useCallback(() => {
+    hasTriedAutoReconnectRef.current = false;
+    setWsStatus('Reconnecting…');
+    connect(true);
+  }, [connect]);
 
   const toggleBookmark = useCallback((id: string) => {
     const ws = wsRef.current;
@@ -109,8 +153,9 @@ export const BookmarkProvider: React.FC<BookmarkProviderProps> = ({
       wsStatus,
       myName,
       onlineNames,
+      reconnect,
     }),
-    [bookmarks, isBookmarked, toggleBookmark, wsStatus, myName, onlineNames]
+    [bookmarks, isBookmarked, toggleBookmark, wsStatus, myName, onlineNames, reconnect]
   );
 
   return <BookmarkContext.Provider value={value}>{children}</BookmarkContext.Provider>;

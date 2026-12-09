@@ -27,6 +27,14 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const wsStatus = bookmarkContext?.wsStatus ?? 'Disconnected';
   const myName = bookmarkContext?.myName ?? null;
   const onlineNames = bookmarkContext?.onlineNames ?? [];
+  const reconnect = bookmarkContext?.reconnect;
+
+  const statusColor =
+    wsStatus === 'Live'
+      ? '#22c55e'
+      : wsStatus === 'Reconnecting…' || wsStatus === 'Connecting…'
+        ? '#f59e0b'
+        : '#ef4444';
 
   const handleOpenEvidence = (evidenceId: string) => {
     if (onOpenEvidence) {
@@ -52,10 +60,32 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
           marginBottom: '1.5rem',
         }}
       >
-        <div>
-          <strong>Live Connection:</strong> <span>{wsStatus}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <strong>Live Connection:</strong>{' '}
+          <span
+            style={{
+              display: 'inline-block',
+              padding: '0.15rem 0.55rem',
+              borderRadius: '999px',
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              backgroundColor: statusColor,
+              color: '#0b1120',
+            }}
+          >
+            {wsStatus}
+          </span>
+          {wsStatus === 'Disconnected' && reconnect && (
+            <button
+              type="button"
+              className="btn btn-small btn-secondary"
+              onClick={reconnect}
+            >
+              Reconnect
+            </button>
+          )}
           {myName && (
-            <span style={{ marginLeft: '1rem' }}>
+            <span>
               <strong>You:</strong> <code>{myName}</code>
             </span>
           )}

@@ -62,3 +62,23 @@
   When a tab crashes or loses power abruptly, the browser cannot send a WebSocket `close` frame. The server's `close` event won't fire until the OS TCP keep-alive times out (or a server-side ping/heartbeat detects the dead socket), leaving a "ghost" user in the presence list temporarily.
 - **What extra information would be needed to show which evidence item someone is viewing?**
   Each client's presence record would need to store an object such as `{ name: string, viewingEvidenceId: string | null }`, and the client would need to send a message whenever it opens or leaves an evidence item so the server can update the map and broadcast the new presence state.
+
+---
+
+## Demo 4 — Small typed message protocol
+
+### What was implemented
+- Created `src/types/wsProtocol.ts` defining the discriminated-union protocol (`ClientMessage` and `ServerMessage`) plus a runtime type guard `parseServerMessage(raw)` for defensive client-side parsing.
+- Updated `src/components/workspace/WorkspaceView.tsx` to parse incoming frames with `parseServerMessage` and handle them via a type-safe `switch (msg.type)`.
+- Added JSDoc `@typedef` imports of `ClientMessage` and `ServerMessage` in `server/server.js` so the Node server and browser client share the exact same contract.
+
+### Questions & Answers
+
+- **Why is a `type` discriminator safer and clearer than one object with many optional properties?**
+  A discriminated union makes invalid property combinations impossible at compile time (e.g., a `welcome` message cannot carry `bookmarks` instead of `name`) and lets TypeScript automatically narrow the exact payload inside each `switch (msg.type)` branch without defensive optional-chaining everywhere.
+- **How are the message types shared between the browser and Node server, and what problem does that prevent?**
+  Both sides reference `src/types/wsProtocol.ts` (direct TS import on the frontend, JSDoc `@typedef` import in `server/server.js`). This prevents protocol drift—mismatched message names or field shapes between client and server.
+- **How would you add a message for a note update without changing the existing bookmark message shape?**
+  Add a new member to the union—e.g. `| { type: "update-note"; evidenceId: string; text: string }`—and handle the new `case "update-note":` branch. Existing bookmark message types remain untouched.
+- **Where should runtime validation be added?**
+  At the network boundary where untrusted JSON enters—primarily on the **server** before processing any `ClientMessage`, and defensively on the **client** (`parseServerMessage`) when receiving frames from the network.

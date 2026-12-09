@@ -97,6 +97,16 @@ function generateInvestigatorName() {
   return name;
 }
 
+/**
+ * Shared protocol types (defined in src/types/wsProtocol.ts):
+ * @typedef {import('../src/types/wsProtocol.ts').ClientMessage} ClientMessage
+ * @typedef {import('../src/types/wsProtocol.ts').ServerMessage} ServerMessage
+ */
+
+/**
+ * @param {import('ws').WebSocket} ws
+ * @param {ServerMessage} payload
+ */
 function sendJson(ws, payload) {
   if (ws.readyState === 1) {
     ws.send(JSON.stringify(payload));

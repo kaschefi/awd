@@ -6,6 +6,7 @@ import { BookmarkedEvidenceList } from './BookmarkedEvidenceList.js';
 import { NotesList } from './NotesList.js';
 import { HypothesisForm } from './HypothesisForm.js';
 import { state } from '../../state.js';
+import { parseServerMessage } from '../../types/wsProtocol.js';
 
 export interface WorkspaceViewProps {
   bookmarks?: string[];
@@ -43,19 +44,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
 
     ws.addEventListener('message', (event) => {
       console.log('[WS Client] message:', event.data);
-      try {
-        const msg = JSON.parse(String(event.data)) as {
-          type?: string;
-          name?: string;
-          names?: string[];
-        };
-        if (msg.type === 'welcome' && typeof msg.name === 'string') {
+      const msg = parseServerMessage(String(event.data));
+      if (!msg) {
+        console.warn('[WS Client] Ignored invalid or unknown server message:', event.data);
+        return;
+      }
+
+      switch (msg.type) {
+        case 'welcome':
           setMyName(msg.name);
-        } else if (msg.type === 'presence-updated' && Array.isArray(msg.names)) {
+          break;
+        case 'presence-updated':
           setOnlineNames(msg.names);
-        }
-      } catch (err) {
-        console.warn('[WS Client] Failed to parse message:', err);
+          break;
+        case 'workspace-state':
+        case 'bookmarks-updated':
+          // Handled in Demo 5 & Demo 6
+          break;
       }
     });
 

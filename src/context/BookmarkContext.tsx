@@ -87,6 +87,9 @@ export const BookmarkProvider: React.FC<BookmarkProviderProps> = ({
           state.bookmarks = msg.bookmarks;
           saveBookmarksToStorage();
           break;
+        case 'error':
+          console.warn('[WS Client] Server rejected message:', msg.message);
+          break;
       }
     });
 

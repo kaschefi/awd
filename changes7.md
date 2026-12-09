@@ -164,3 +164,25 @@
   The user should see a clear `Reconnecting…` or `Disconnected` status indicator, and bookmark toggle buttons should be disabled (or rejected with a warning) so the UI never misleads the user into thinking a bookmark was saved when it could not be sent to the server.
 - **What would a heartbeat detect that browser `close` and `error` events might not detect promptly?**
   A "half-open" TCP connection (e.g., silent Wi-Fi drop, unplugged router, or frozen peer where no TCP FIN/RST packet is ever received). Without a periodic ping/pong heartbeat, the browser may believe the socket is still open for minutes before firing `close`/`error`.
+
+---
+
+## Demo 9 — Validation and security boundaries
+
+### What was implemented
+- Added `{ type: "error"; message: string }` to `ServerMessage` and `parseServerMessage` in `src/types/wsProtocol.ts`.
+- Updated `server/server.js` to load valid evidence IDs from `public/data/evidence.json` into `validEvidenceIds` (`Set<string>`) and validate every incoming WebSocket frame with `validateClientMessage(raw)`:
+  - Rejects malformed JSON
+  - Rejects non-object payloads or unknown `type` values
+  - Rejects `toggle-bookmark` messages with a non-string or non-existent `evidenceId`
+- Invalid messages return `{ type: "error", message: "..." }` and are logged without crashing the server or mutating `workspaceSession.bookmarks`.
+- Updated `src/context/BookmarkContext.tsx` to log server `error` responses via `console.warn`.
+
+### Questions & Answers
+
+- **Why can the server not trust TypeScript types or the browser UI to validate a message?**
+  TypeScript types are erased at compile time and do not exist at runtime on the network. Any client can bypass the React UI using DevTools, `wscat`, or a custom script to send malformed JSON, unknown message types, or arbitrary evidence IDs directly to `/ws`.
+- **Without sign-in, what security boundary does validation still provide, and what does it not provide?**
+  Validation protects **data integrity and server stability** (preventing crashes, invalid types, and bogus IDs from polluting shared state). Without authentication, it does **not** provide identity verification, access control/authorization, or protection against spam/DoS.
+- **How could a malicious client impersonate a display name in the current design?**
+  In the current design, the server assigns random `Investigator-XX` names so clients cannot directly pick a name; however, if clients were allowed to supply a display name without authentication, a malicious client could send any name (e.g., `Lead-Detective`) to impersonate another user. Even now, without auth, a client can open many connections to spoof multiple investigators in the presence list.

@@ -11,7 +11,8 @@ export type ServerMessage =
   | { type: 'welcome'; name: string }
   | { type: 'workspace-state'; bookmarks: string[] }
   | { type: 'bookmarks-updated'; bookmarks: string[] }
-  | { type: 'presence-updated'; names: string[] };
+  | { type: 'presence-updated'; names: string[] }
+  | { type: 'error'; message: string };
 
 export function parseServerMessage(raw: string): ServerMessage | null {
   try {
@@ -38,6 +39,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
         return Array.isArray(msg.names) && msg.names.every((n) => typeof n === 'string')
           ? { type: 'presence-updated', names: msg.names }
           : null;
+      case 'error':
+        return typeof msg.message === 'string' ? { type: 'error', message: msg.message } : null;
       default:
         return null;
     }

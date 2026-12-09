@@ -100,6 +100,62 @@ function sendJson(ws, payload) {
   }
 }
 
+// Demo 9: Load valid evidence IDs from case data for server-side validation
+/** @type {Set<string>} */
+let validEvidenceIds = new Set();
+
+async function loadValidEvidenceIds() {
+  try {
+    const raw = await fs.readFile(path.join(DATA_DIR, 'evidence.json'), 'utf-8');
+    const items = JSON.parse(raw);
+    if (Array.isArray(items)) {
+      validEvidenceIds = new Set(items.map((item) => item.id).filter((id) => typeof id === 'string'));
+    }
+    console.log(`[WS Server] Loaded ${validEvidenceIds.size} valid evidence IDs for validation`);
+  } catch (err) {
+    console.error('[WS Server] Failed to load evidence.json for validation:', err.message);
+  }
+}
+
+loadValidEvidenceIds();
+
+/**
+ * Demo 9: Validate untrusted incoming client messages at the server boundary.
+ * @param {string} raw
+ * @returns {{ ok: true; message: ClientMessage } | { ok: false; error: string }}
+ */
+function validateClientMessage(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'Malformed JSON payload' };
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Message must be a JSON object' };
+  }
+
+  if (typeof parsed.type !== 'string') {
+    return { ok: false, error: 'Missing or invalid message type' };
+  }
+
+  switch (parsed.type) {
+    case 'request-state':
+      return { ok: true, message: { type: 'request-state' } };
+    case 'toggle-bookmark':
+      if (typeof parsed.evidenceId !== 'string' || parsed.evidenceId.trim() === '') {
+        return { ok: false, error: 'toggle-bookmark requires a non-empty string evidenceId' };
+      }
+      if (!validEvidenceIds.has(parsed.evidenceId)) {
+        return { ok: false, error: `Unknown evidenceId: "${parsed.evidenceId}"` };
+      }
+      return { ok: true, message: { type: 'toggle-bookmark', evidenceId: parsed.evidenceId } };
+    default:
+      return { ok: false, error: `Unknown message type: "${parsed.type}"` };
+  }
+}
+
 // Demo 5: Encapsulated in-memory Workspace session (connections + shared bookmarks)
 const workspaceSession = {
   /** @type {Map<import('ws').WebSocket, string>} */
@@ -180,15 +236,19 @@ wss.on('connection', (ws) => {
   ws.on('message', (data) => {
     const text = data.toString();
     console.log(`[WS Server] message from ${name}:`, text);
-    try {
-      const msg = JSON.parse(text);
-      if (msg && msg.type === 'request-state') {
-        workspaceSession.sendState(ws);
-      } else if (msg && msg.type === 'toggle-bookmark' && typeof msg.evidenceId === 'string') {
-        workspaceSession.toggleBookmark(msg.evidenceId);
-      }
-    } catch {
-      // Malformed JSON handling is expanded in Demo 9
+
+    const validation = validateClientMessage(text);
+    if (!validation.ok) {
+      console.warn(`[WS Server] rejected message from ${name}: ${validation.error}`);
+      sendJson(ws, { type: 'error', message: validation.error });
+      return;
+    }
+
+    const msg = validation.message;
+    if (msg.type === 'request-state') {
+      workspaceSession.sendState(ws);
+    } else if (msg.type === 'toggle-bookmark') {
+      workspaceSession.toggleBookmark(msg.evidenceId);
     }
   });
 

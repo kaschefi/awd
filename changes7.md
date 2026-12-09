@@ -127,3 +127,22 @@
   In this app, the sender waits for its own broadcast (server-confirmed updates). It avoids rollback complexity if a message is rejected or dropped, and keeps one uniform update path for all tabs—with local WebSocket latency of a few milliseconds, it still feels instant.
 - **How would you reduce message size if the shared state became very large?**
   Send small incremental deltas (e.g., `{ type: "bookmark-added", evidenceId, version }` / `bookmark-removed`) with monotonic version numbers, and only send a full snapshot on initial join or when a client detects a version gap.
+
+---
+
+## Demo 7 — Why bookmarks are easy to synchronize
+
+### Verification
+- On the server (`server/server.js`), shared bookmarks are stored in a `Set<string>` (`workspaceSession.bookmarks`), where each evidence ID is simply present or absent.
+- On the client (`BookmarkContext.tsx` and `BookmarkedEvidenceList.tsx`), the React UI derives its displayed bookmarks directly from the latest server-provided `bookmarks` array (`evidence.filter((ev) => bookmarks.includes(ev.id))`), preventing local state drift.
+
+### Questions & Answers
+
+- **What kind of conflict is structurally avoided when two users bookmark different evidence items?**
+  Lost-update / overwrite conflicts are avoided: toggling `EV-01` and toggling `EV-02` modify disjoint members of the set, so both changes coexist cleanly in the resulting set.
+- **Why is synchronizing a set of ids simpler than synchronizing the contents of a shared text note?**
+  A set of IDs has no character ordering, cursor positions, or partial overlapping edits—only binary membership (`present` or `absent`). Synchronizing free-form text requires merging concurrent edits at shifting offsets (e.g., OT, CRDTs, or locking) to avoid losing or corrupting text.
+- **What happens if two users toggle the same evidence item at nearly the same time?**
+  Node's single-threaded event loop processes the two `toggle-bookmark` messages sequentially: the first toggles the ID on (or off) and the second immediately toggles it back. Both clients converge to the same final state, though the second user's intent may be inverted (which is why explicit `add`/`remove` actions are safer than `toggle` in larger systems).
+- **How could the server attach a version number if the application later needed to detect stale writes?**
+  The server can keep a monotonically increasing integer `version` incremented on every state change and include it in `workspace-state` and `bookmarks-updated`. Clients send back their last-seen `baseVersion` with each write; if `baseVersion !== serverVersion`, the server detects a stale write and can reject it or notify the client.

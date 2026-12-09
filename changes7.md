@@ -102,3 +102,28 @@
   Replace the single `workspaceSession` object with a `Map<string, WorkspaceSession>` keyed by a `sessionId` (e.g., from a URL query param or join message), and scope every `join`, `leave`, `toggle`, and `broadcast` to that specific session's connections and bookmark set.
 - **Why might a database or session store be needed in a production version?**
   In production, bookmarks must survive server restarts/deployments, and horizontal scaling (multiple Node instances behind a load balancer) requires a shared store (e.g., PostgreSQL + Redis pub/sub) so all instances share the same state and broadcasts.
+
+---
+
+## Demo 6 — Live bookmark updates
+
+### What was implemented
+- Added `toggleBookmark(evidenceId)` to `workspaceSession` in `server/server.js`, which updates the in-memory `bookmarks` `Set` and broadcasts `{ type: "bookmarks-updated", bookmarks }` to every connected client.
+- Lifted the WebSocket connection into `src/context/BookmarkContext.tsx` so both the Evidence view and the Workspace view share one live connection, presence list, and server-backed `bookmarks` state.
+- Calling `toggleBookmark(id)` sends `{ type: "toggle-bookmark", evidenceId: id }` over WebSocket; all tabs update their React state when `workspace-state` or `bookmarks-updated` arrives.
+- Added a `Remove` button in `src/components/workspace/BookmarkedEvidenceList.tsx` (disabled when not `Live`) so bookmarks can be toggled from either the Evidence page or the Workspace.
+
+### Questions & Answers
+
+- **Trace one toggle from the button click through the client message, server update, broadcast, and React state update.**
+  1. User clicks Bookmark/Remove → `toggleBookmark(evidenceId)` runs in `BookmarkContext`.
+  2. Client sends `{"type":"toggle-bookmark","evidenceId":"EV-01"}` over WebSocket.
+  3. Server parses the message and calls `workspaceSession.toggleBookmark("EV-01")`, adding or deleting it from the in-memory `Set`.
+  4. Server broadcasts `{"type":"bookmarks-updated","bookmarks":[...]}` to all connected clients in `workspaceSession.clients`.
+  5. Each tab's `BookmarkContext` receives `bookmarks-updated`, calls `setBookmarks(msg.bookmarks)`, and React re-renders the updated bookmark UI in every tab without a reload.
+- **Why is broadcasting the complete bookmark set simpler for this small app than broadcasting a sequence of individual operations?**
+  Because the set is small, sending the full array is idempotent and self-healing—every client always converges to the exact server state without needing sequence numbers, ordering checks, or delta-application logic.
+- **Should the sender receive its own broadcast or update optimistically? Explain the choice.**
+  In this app, the sender waits for its own broadcast (server-confirmed updates). It avoids rollback complexity if a message is rejected or dropped, and keeps one uniform update path for all tabs—with local WebSocket latency of a few milliseconds, it still feels instant.
+- **How would you reduce message size if the shared state became very large?**
+  Send small incremental deltas (e.g., `{ type: "bookmark-added", evidenceId, version }` / `bookmark-removed`) with monotonic version numbers, and only send a full snapshot on initial join or when a client detects a version gap.

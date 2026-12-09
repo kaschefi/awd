@@ -143,6 +143,19 @@ const workspaceSession = {
     });
   },
 
+  /** @param {string} evidenceId */
+  toggleBookmark(evidenceId) {
+    if (this.bookmarks.has(evidenceId)) {
+      this.bookmarks.delete(evidenceId);
+    } else {
+      this.bookmarks.add(evidenceId);
+    }
+    this.broadcast({
+      type: 'bookmarks-updated',
+      bookmarks: this.getBookmarks(),
+    });
+  },
+
   /** @param {import('ws').WebSocket} ws */
   join(ws) {
     const name = this.generateName();
@@ -171,6 +184,8 @@ wss.on('connection', (ws) => {
       const msg = JSON.parse(text);
       if (msg && msg.type === 'request-state') {
         workspaceSession.sendState(ws);
+      } else if (msg && msg.type === 'toggle-bookmark' && typeof msg.evidenceId === 'string') {
+        workspaceSession.toggleBookmark(msg.evidenceId);
       }
     } catch {
       // Malformed JSON handling is expanded in Demo 9

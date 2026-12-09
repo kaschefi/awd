@@ -1,14 +1,24 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
-import {
-  state,
-  STORAGE_KEY_BOOKMARKS,
-  saveBookmarksToStorage,
-} from '../state.js';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+  useRef,
+} from 'react';
+import { state, saveBookmarksToStorage } from '../state.js';
+import { parseServerMessage, type ClientMessage } from '../types/wsProtocol.js';
+
+export type WsConnectionStatus = 'Connecting…' | 'Live' | 'Disconnected' | 'Reconnecting…';
 
 export interface BookmarkContextValue {
   bookmarks: string[];
   isBookmarked: (id: string) => boolean;
   toggleBookmark: (id: string) => void;
+  wsStatus: WsConnectionStatus;
+  myName: string | null;
+  onlineNames: string[];
 }
 
 export const BookmarkContext = createContext<BookmarkContextValue | undefined>(undefined);
@@ -22,43 +32,85 @@ export const BookmarkProvider: React.FC<BookmarkProviderProps> = ({
   children,
   initialBookmarks,
 }) => {
-  const [bookmarks, setBookmarks] = useState<string[]>(() => {
-    if (initialBookmarks) return initialBookmarks;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY_BOOKMARKS);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed as string[];
-      }
-      return state.bookmarks || [];
-    } catch {
-      return state.bookmarks || [];
-    }
-  });
+  const [bookmarks, setBookmarks] = useState<string[]>(() => initialBookmarks ?? []);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('Connecting…');
+  const [myName, setMyName] = useState<string | null>(null);
+  const [onlineNames, setOnlineNames] = useState<string[]>([]);
+  const wsRef = useRef<WebSocket | null>(null);
 
-  const toggleBookmark = useCallback((id: string) => {
-    setBookmarks((prev) => {
-      const exists = prev.includes(id);
-      const next = exists ? prev.filter((bId) => bId !== id) : [...prev, id];
-      // Keep legacy state and persistent storage in sync
-      state.bookmarks = next;
-      saveBookmarksToStorage();
-      return next;
+  useEffect(() => {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const ws = new WebSocket(wsUrl);
+    wsRef.current = ws;
+
+    ws.addEventListener('open', () => {
+      console.log('[WS Client] open:', wsUrl);
+      setWsStatus('Live');
     });
+
+    ws.addEventListener('message', (event) => {
+      console.log('[WS Client] message:', event.data);
+      const msg = parseServerMessage(String(event.data));
+      if (!msg) {
+        console.warn('[WS Client] Ignored invalid or unknown server message:', event.data);
+        return;
+      }
+
+      switch (msg.type) {
+        case 'welcome':
+          setMyName(msg.name);
+          break;
+        case 'presence-updated':
+          setOnlineNames(msg.names);
+          break;
+        case 'workspace-state':
+        case 'bookmarks-updated':
+          setBookmarks(msg.bookmarks);
+          state.bookmarks = msg.bookmarks;
+          saveBookmarksToStorage();
+          break;
+      }
+    });
+
+    ws.addEventListener('error', (event) => {
+      console.error('[WS Client] error:', event);
+    });
+
+    ws.addEventListener('close', (event) => {
+      console.log(`[WS Client] close: code=${event.code}, wasClean=${event.wasClean}`);
+      setWsStatus('Disconnected');
+      setOnlineNames([]);
+    });
+
+    return () => {
+      ws.close(1000, 'Provider unmounted');
+      wsRef.current = null;
+    };
   }, []);
 
-  const isBookmarked = useCallback(
-    (id: string) => bookmarks.includes(id),
-    [bookmarks]
-  );
+  const toggleBookmark = useCallback((id: string) => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      console.warn('[WS Client] Cannot toggle bookmark while disconnected');
+      return;
+    }
+    const payload: ClientMessage = { type: 'toggle-bookmark', evidenceId: id };
+    ws.send(JSON.stringify(payload));
+  }, []);
+
+  const isBookmarked = useCallback((id: string) => bookmarks.includes(id), [bookmarks]);
 
   const value = useMemo<BookmarkContextValue>(
     () => ({
       bookmarks,
       isBookmarked,
       toggleBookmark,
+      wsStatus,
+      myName,
+      onlineNames,
     }),
-    [bookmarks, isBookmarked, toggleBookmark]
+    [bookmarks, isBookmarked, toggleBookmark, wsStatus, myName, onlineNames]
   );
 
   return <BookmarkContext.Provider value={value}>{children}</BookmarkContext.Provider>;

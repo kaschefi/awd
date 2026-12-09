@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePortalData } from '../../hooks/usePortalData.js';
 import { BookmarkContext } from '../../context/BookmarkContext.js';
@@ -6,7 +6,6 @@ import { BookmarkedEvidenceList } from './BookmarkedEvidenceList.js';
 import { NotesList } from './NotesList.js';
 import { HypothesisForm } from './HypothesisForm.js';
 import { state } from '../../state.js';
-import { parseServerMessage } from '../../types/wsProtocol.js';
 
 export interface WorkspaceViewProps {
   bookmarks?: string[];
@@ -25,60 +24,9 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const bookmarks = propBookmarks ?? bookmarkContext?.bookmarks ?? portalBookmarks;
   // Demo 9 fix: Avoid duplicated state by consuming single source of truth directly
   const notes = propNotesStore ?? state.notesStore;
-
-  const [wsStatus, setWsStatus] = useState<'Connecting…' | 'Connected' | 'Disconnected' | 'Error'>(
-    'Connecting…'
-  );
-  const [myName, setMyName] = useState<string | null>(null);
-  const [onlineNames, setOnlineNames] = useState<string[]>([]);
-
-  useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
-    const ws = new WebSocket(wsUrl);
-
-    ws.addEventListener('open', () => {
-      console.log('[WS Client] open:', wsUrl);
-      setWsStatus('Connected');
-    });
-
-    ws.addEventListener('message', (event) => {
-      console.log('[WS Client] message:', event.data);
-      const msg = parseServerMessage(String(event.data));
-      if (!msg) {
-        console.warn('[WS Client] Ignored invalid or unknown server message:', event.data);
-        return;
-      }
-
-      switch (msg.type) {
-        case 'welcome':
-          setMyName(msg.name);
-          break;
-        case 'presence-updated':
-          setOnlineNames(msg.names);
-          break;
-        case 'workspace-state':
-        case 'bookmarks-updated':
-          // Handled in Demo 5 & Demo 6
-          break;
-      }
-    });
-
-    ws.addEventListener('error', (event) => {
-      console.error('[WS Client] error:', event);
-      setWsStatus('Error');
-    });
-
-    ws.addEventListener('close', (event) => {
-      console.log(`[WS Client] close: code=${event.code}, wasClean=${event.wasClean}`);
-      setWsStatus('Disconnected');
-      setOnlineNames([]);
-    });
-
-    return () => {
-      ws.close(1000, 'Workspace unmounted');
-    };
-  }, []);
+  const wsStatus = bookmarkContext?.wsStatus ?? 'Disconnected';
+  const myName = bookmarkContext?.myName ?? null;
+  const onlineNames = bookmarkContext?.onlineNames ?? [];
 
   const handleOpenEvidence = (evidenceId: string) => {
     if (onOpenEvidence) {

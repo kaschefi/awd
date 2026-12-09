@@ -13,7 +13,7 @@ export const BookmarkedEvidenceList: React.FC<BookmarkedEvidenceListProps> = ({
   bookmarks: propBookmarks,
   onOpenEvidence,
 }) => {
-  const { bookmarks: contextBookmarks } = useBookmarks();
+  const { bookmarks: contextBookmarks, toggleBookmark, wsStatus } = useBookmarks();
   const bookmarks = propBookmarks ?? contextBookmarks;
   const bookmarkedItems = evidence.filter((ev) => bookmarks.includes(ev.id));
 
@@ -30,19 +30,40 @@ export const BookmarkedEvidenceList: React.FC<BookmarkedEvidenceListProps> = ({
   return (
     <div id="bookmarksList" className="bookmarks-list">
       {bookmarkedItems.map((ev) => (
-        <div key={ev.id} className="mini-list-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid var(--color-border)' }}>
+        <div
+          key={ev.id}
+          className="mini-list-item"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            padding: '0.5rem 0',
+            borderBottom: '1px solid var(--color-border)',
+          }}
+        >
           <div>
             <strong>{ev.id}</strong> &mdash; {ev.title}
           </div>
-          {onOpenEvidence && (
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            {onOpenEvidence && (
+              <button
+                type="button"
+                className="btn btn-small btn-secondary"
+                onClick={() => onOpenEvidence(ev.id)}
+              >
+                Open
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-small btn-secondary"
-              onClick={() => onOpenEvidence(ev.id)}
+              disabled={wsStatus !== 'Live'}
+              onClick={() => toggleBookmark(ev.id)}
             >
-              Open
+              Remove
             </button>
-          )}
+          </div>
         </div>
       ))}
     </div>

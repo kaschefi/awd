@@ -186,3 +186,33 @@
   Validation protects **data integrity and server stability** (preventing crashes, invalid types, and bogus IDs from polluting shared state). Without authentication, it does **not** provide identity verification, access control/authorization, or protection against spam/DoS.
 - **How could a malicious client impersonate a display name in the current design?**
   In the current design, the server assigns random `Investigator-XX` names so clients cannot directly pick a name; however, if clients were allowed to supply a display name without authentication, a malicious client could send any name (e.g., `Lead-Detective`) to impersonate another user. Even now, without auth, a client can open many connections to spoof multiple investigators in the presence list.
+
+---
+
+## Demo 10 — Data flow and limitations
+
+### Complete Data Flow for One Bookmark Change
+
+```text
+button click (Evidence / Workspace UI)
+→ WebSocket message: { type: "toggle-bookmark", evidenceId }
+→ server validation (validateClientMessage + validEvidenceIds) and in-memory Set update
+→ broadcast: { type: "bookmarks-updated", bookmarks: [...] } to all clients in workspaceSession
+→ React state: BookmarkContext calls setBookmarks(msg.bookmarks)
+→ updated bookmark UI: BookmarkedEvidenceList & Evidence views re-render in all tabs
+```
+
+### Limitations of This Exercise
+- **In-memory state only:** Restarting `pnpm server` clears all shared bookmarks and presence state.
+- **Single global session:** All connected tabs share one Workspace room rather than isolated per-case rooms.
+- **No authentication or authorization:** Any client can connect, appear in the presence list, and toggle any valid bookmark.
+- **Basic resilience only:** Performs one automatic reconnect after 2 seconds, without exponential backoff, offline queueing, or ping/pong heartbeats.
+- **Set-like state only:** Full-set broadcasts work well for small bookmark lists, but would not scale to large datasets or collaborative free-text notes without deltas, versioning, or conflict-resolution algorithms.
+
+### Questions & Answers
+
+- **Pick one step in the diagram and explain what would break if it silently stopped happening and how you would notice.**
+  If the **broadcast** step silently stopped happening, the server's in-memory `Set` would still update (so a page reload would show the new bookmark), but clicking the button would produce no live UI update in either the sender's tab or any other tab. You would diagnose it in **DevTools → Network → WS → Messages**: you would see the outgoing `toggle-bookmark` frame with no corresponding incoming `bookmarks-updated` frame.
+- **Which parts of the design would need to change for a production multiuser application, and which parts could remain?**
+  - **Need to change:** Add authentication/authorization during the WebSocket handshake, persist bookmarks in a database and use Redis pub/sub (or similar) to broadcast across multiple server instances, isolate rooms via `Map<sessionId, Session>`, add heartbeats + exponential backoff, and enforce rate limits.
+  - **Can remain:** The shared discriminated-union message protocol (`ClientMessage` / `ServerMessage`), server-as-source-of-truth architecture, strict server-side runtime validation at the boundary, and React deriving UI cleanly from server-pushed state.

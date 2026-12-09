@@ -1,4 +1,4 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePortalData } from '../../hooks/usePortalData.js';
 import { BookmarkContext } from '../../context/BookmarkContext.js';
@@ -25,6 +25,42 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   // Demo 9 fix: Avoid duplicated state by consuming single source of truth directly
   const notes = propNotesStore ?? state.notesStore;
 
+  const [wsStatus, setWsStatus] = useState<'Connecting…' | 'Connected' | 'Disconnected' | 'Error'>(
+    'Connecting…'
+  );
+  const [wsLastMessage, setWsLastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const ws = new WebSocket(wsUrl);
+
+    ws.addEventListener('open', () => {
+      console.log('[WS Client] open:', wsUrl);
+      setWsStatus('Connected');
+      ws.send('Hello from Workspace client');
+    });
+
+    ws.addEventListener('message', (event) => {
+      console.log('[WS Client] message:', event.data);
+      setWsLastMessage(String(event.data));
+    });
+
+    ws.addEventListener('error', (event) => {
+      console.error('[WS Client] error:', event);
+      setWsStatus('Error');
+    });
+
+    ws.addEventListener('close', (event) => {
+      console.log(`[WS Client] close: code=${event.code}, wasClean=${event.wasClean}`);
+      setWsStatus('Disconnected');
+    });
+
+    return () => {
+      ws.close(1000, 'Workspace unmounted');
+    };
+  }, []);
+
   const handleOpenEvidence = (evidenceId: string) => {
     if (onOpenEvidence) {
       onOpenEvidence(evidenceId);
@@ -36,6 +72,28 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   return (
     <section id="view-workspace" className="view active">
       <h2>Investigator Workspace</h2>
+
+      <div
+        className="card"
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          padding: '0.75rem 1rem',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <div>
+          <strong>Live Connection:</strong> <span>{wsStatus}</span>
+        </div>
+        {wsLastMessage && (
+          <div style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
+            Last server response: <code>{wsLastMessage}</code>
+          </div>
+        )}
+      </div>
 
       <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
         <div className="workspace-col card">

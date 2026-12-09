@@ -1,8 +1,10 @@
 import express from 'express';
 import cors from 'cors';
+import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,11 +81,33 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'ReMotion Case Investigation Backend', port: PORT });
 });
 
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+wss.on('connection', (ws) => {
+  console.log('[WS Server] open: client connected');
+
+  ws.on('message', (data) => {
+    const text = data.toString();
+    console.log('[WS Server] message:', text);
+    ws.send(`Ack from server: "${text}"`);
+  });
+
+  ws.on('close', (code, reason) => {
+    console.log(`[WS Server] close: code=${code}, reason=${reason.toString() || 'none'}`);
+  });
+
+  ws.on('error', (err) => {
+    console.error('[WS Server] error:', err.message);
+  });
+});
+
 export default app;
 
 if (process.env.NODE_ENV !== 'test' && !process.env.DONT_START) {
-  app.listen(PORT, () => {
+  server.listen(PORT, () => {
     console.log(`[ReMotion Backend] Server listening at http://localhost:${PORT}`);
+    console.log(`[ReMotion Backend] WebSocket endpoint at ws://localhost:${PORT}/ws`);
     console.log(
       `[ReMotion Backend] Endpoints: /api/case, /api/evidence, /api/people, /api/locations, /api/timeline`
     );

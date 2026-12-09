@@ -11,6 +11,15 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
+        bypass(req) {
+          if (req.url && /\.(ts|tsx|js|jsx|mjs|css|map)(\?.*)?$/.test(req.url)) {
+            return req.url;
+          }
+        },
+      },
+      '/ws': {
+        target: 'ws://localhost:3001',
+        ws: true,
       },
     },
   },

@@ -84,19 +84,6 @@ app.get('/api/health', (req, res) => {
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
-// Demo 3: Authoritative server-side map of connected clients (ws -> display name)
-const clients = new Map();
-
-function generateInvestigatorName() {
-  const used = new Set(clients.values());
-  let name;
-  do {
-    const num = Math.floor(10 + Math.random() * 90);
-    name = `Investigator-${num}`;
-  } while (used.has(name) && used.size < 90);
-  return name;
-}
-
 /**
  * Shared protocol types (defined in src/types/wsProtocol.ts):
  * @typedef {import('../src/types/wsProtocol.ts').ClientMessage} ClientMessage
@@ -113,32 +100,88 @@ function sendJson(ws, payload) {
   }
 }
 
-function broadcastPresence() {
-  const names = Array.from(clients.values());
-  for (const client of clients.keys()) {
-    sendJson(client, { type: 'presence-updated', names });
-  }
-}
+// Demo 5: Encapsulated in-memory Workspace session (connections + shared bookmarks)
+const workspaceSession = {
+  /** @type {Map<import('ws').WebSocket, string>} */
+  clients: new Map(),
+  /** @type {Set<string>} */
+  bookmarks: new Set(),
+
+  generateName() {
+    const used = new Set(this.clients.values());
+    let name;
+    do {
+      const num = Math.floor(10 + Math.random() * 90);
+      name = `Investigator-${num}`;
+    } while (used.has(name) && used.size < 90);
+    return name;
+  },
+
+  getBookmarks() {
+    return Array.from(this.bookmarks);
+  },
+
+  /** @param {ServerMessage} payload */
+  broadcast(payload) {
+    for (const client of this.clients.keys()) {
+      sendJson(client, payload);
+    }
+  },
+
+  broadcastPresence() {
+    this.broadcast({
+      type: 'presence-updated',
+      names: Array.from(this.clients.values()),
+    });
+  },
+
+  /** @param {import('ws').WebSocket} ws */
+  sendState(ws) {
+    sendJson(ws, {
+      type: 'workspace-state',
+      bookmarks: this.getBookmarks(),
+    });
+  },
+
+  /** @param {import('ws').WebSocket} ws */
+  join(ws) {
+    const name = this.generateName();
+    this.clients.set(ws, name);
+    sendJson(ws, { type: 'welcome', name });
+    this.sendState(ws);
+    this.broadcastPresence();
+    return name;
+  },
+
+  /** @param {import('ws').WebSocket} ws */
+  leave(ws) {
+    this.clients.delete(ws);
+    this.broadcastPresence();
+  },
+};
 
 wss.on('connection', (ws) => {
-  const name = generateInvestigatorName();
-  clients.set(ws, name);
-  console.log(`[WS Server] open: ${name} connected (total: ${clients.size})`);
-
-  sendJson(ws, { type: 'welcome', name });
-  broadcastPresence();
+  const name = workspaceSession.join(ws);
+  console.log(`[WS Server] open: ${name} connected (total: ${workspaceSession.clients.size})`);
 
   ws.on('message', (data) => {
     const text = data.toString();
     console.log(`[WS Server] message from ${name}:`, text);
+    try {
+      const msg = JSON.parse(text);
+      if (msg && msg.type === 'request-state') {
+        workspaceSession.sendState(ws);
+      }
+    } catch {
+      // Malformed JSON handling is expanded in Demo 9
+    }
   });
 
   ws.on('close', (code, reason) => {
-    clients.delete(ws);
+    workspaceSession.leave(ws);
     console.log(
-      `[WS Server] close: ${name} disconnected (code=${code}, reason=${reason.toString() || 'none'}, total: ${clients.size})`
+      `[WS Server] close: ${name} disconnected (code=${code}, reason=${reason.toString() || 'none'}, total: ${workspaceSession.clients.size})`
     );
-    broadcastPresence();
   });
 
   ws.on('error', (err) => {

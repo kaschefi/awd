@@ -82,3 +82,23 @@
   Add a new member to the union—e.g. `| { type: "update-note"; evidenceId: string; text: string }`—and handle the new `case "update-note":` branch. Existing bookmark message types remain untouched.
 - **Where should runtime validation be added?**
   At the network boundary where untrusted JSON enters—primarily on the **server** before processing any `ClientMessage`, and defensively on the **client** (`parseServerMessage`) when receiving frames from the network.
+
+---
+
+## Demo 5 — In-memory shared server state
+
+### What was implemented
+- Refactored the WebSocket session state in `server/server.js` into an encapsulated `workspaceSession` object holding `clients` (`Map<WebSocket, string>`) and `bookmarks` (`Set<string>`), with `join(ws)`, `leave(ws)`, `sendState(ws)`, `broadcast(payload)`, and `broadcastPresence()`.
+- Newly connected clients immediately receive `{ type: "welcome", name }`, `{ type: "workspace-state", bookmarks }`, and a `presence-updated` broadcast.
+- Added handling for `{ type: "request-state" }` so any client can re-request the current bookmark snapshot.
+
+### Questions & Answers
+
+- **Why should the server be the source of truth for shared bookmarks instead of trusting each browser's local state?**
+  If each browser treated its own local state as authoritative, tabs would quickly diverge when multiple users toggle bookmarks or join late. A single server-side source of truth guarantees all connected clients converge to the exact same bookmark set.
+- **What is lost when the server restarts, and why is that acceptable for this exercise?**
+  The in-memory `bookmarks` set and `clients` map are cleared when the Node process restarts. That is acceptable here because the exercise focuses on real-time multiuser synchronization rather than persistence.
+- **What would need to change to support two isolated sessions instead of one?**
+  Replace the single `workspaceSession` object with a `Map<string, WorkspaceSession>` keyed by a `sessionId` (e.g., from a URL query param or join message), and scope every `join`, `leave`, `toggle`, and `broadcast` to that specific session's connections and bookmark set.
+- **Why might a database or session store be needed in a production version?**
+  In production, bookmarks must survive server restarts/deployments, and horizontal scaling (multiple Node instances behind a load balancer) requires a shared store (e.g., PostgreSQL + Redis pub/sub) so all instances share the same state and broadcasts.

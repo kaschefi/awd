@@ -41,3 +41,24 @@
   - **Failed attempt:** The handshake never succeeded (e.g., server offline); `open` never fires, and the browser fires `error` followed by `close` with `wasClean: false` and code `1006`.
 - **How would you distinguish a deliberate client close from a network failure?**
   A deliberate close calls `ws.close(1000, ...)` and triggers `close` with `event.code === 1000` (Normal Closure) and `event.wasClean === true`. A network failure or abrupt server crash triggers `close` with `event.wasClean === false` and typically `event.code === 1006` (Abnormal Closure).
+
+---
+
+## Demo 3 — Client identity and presence
+
+### What was implemented
+- Updated `server/server.js` to maintain an authoritative `clients` `Map<WebSocket, string>` mapping each active connection to a randomly generated display name (`Investigator-10` through `Investigator-99`).
+- On `connection`, the server assigns a unique name, sends `{ type: "welcome", name }` to the new client, and broadcasts `{ type: "presence-updated", names }` to all connected clients.
+- On `close`, the server removes the client from `clients` and broadcasts the updated `presence-updated` list so remaining tabs immediately see the user leave.
+- Updated `src/components/workspace/WorkspaceView.tsx` to display the current user's assigned name (`You: Investigator-XX`) and the live list of connected investigators (`Online (N)`).
+
+### Questions & Answers
+
+- **Where does the authoritative list of connected users live?**
+  On the server (in the in-memory `clients` `Map`). Clients only render the latest `presence-updated` list pushed by the server.
+- **What should happen to a user's presence entry when their connection closes?**
+  The server immediately removes that socket from `clients` in the `close` handler and broadcasts the updated `names` list to all remaining connected clients.
+- **How could a tab crash or a laptop lose power make presence temporarily inaccurate?**
+  When a tab crashes or loses power abruptly, the browser cannot send a WebSocket `close` frame. The server's `close` event won't fire until the OS TCP keep-alive times out (or a server-side ping/heartbeat detects the dead socket), leaving a "ghost" user in the presence list temporarily.
+- **What extra information would be needed to show which evidence item someone is viewing?**
+  Each client's presence record would need to store an object such as `{ name: string, viewingEvidenceId: string | null }`, and the client would need to send a message whenever it opens or leaves an evidence item so the server can update the map and broadcast the new presence state.

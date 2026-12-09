@@ -28,7 +28,8 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
   const [wsStatus, setWsStatus] = useState<'Connecting…' | 'Connected' | 'Disconnected' | 'Error'>(
     'Connecting…'
   );
-  const [wsLastMessage, setWsLastMessage] = useState<string | null>(null);
+  const [myName, setMyName] = useState<string | null>(null);
+  const [onlineNames, setOnlineNames] = useState<string[]>([]);
 
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -38,12 +39,24 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     ws.addEventListener('open', () => {
       console.log('[WS Client] open:', wsUrl);
       setWsStatus('Connected');
-      ws.send('Hello from Workspace client');
     });
 
     ws.addEventListener('message', (event) => {
       console.log('[WS Client] message:', event.data);
-      setWsLastMessage(String(event.data));
+      try {
+        const msg = JSON.parse(String(event.data)) as {
+          type?: string;
+          name?: string;
+          names?: string[];
+        };
+        if (msg.type === 'welcome' && typeof msg.name === 'string') {
+          setMyName(msg.name);
+        } else if (msg.type === 'presence-updated' && Array.isArray(msg.names)) {
+          setOnlineNames(msg.names);
+        }
+      } catch (err) {
+        console.warn('[WS Client] Failed to parse message:', err);
+      }
     });
 
     ws.addEventListener('error', (event) => {
@@ -54,6 +67,7 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     ws.addEventListener('close', (event) => {
       console.log(`[WS Client] close: code=${event.code}, wasClean=${event.wasClean}`);
       setWsStatus('Disconnected');
+      setOnlineNames([]);
     });
 
     return () => {
@@ -87,12 +101,23 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
       >
         <div>
           <strong>Live Connection:</strong> <span>{wsStatus}</span>
+          {myName && (
+            <span style={{ marginLeft: '1rem' }}>
+              <strong>You:</strong> <code>{myName}</code>
+            </span>
+          )}
         </div>
-        {wsLastMessage && (
-          <div style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-            Last server response: <code>{wsLastMessage}</code>
-          </div>
-        )}
+        <div style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
+          <strong>Online ({onlineNames.length}):</strong>{' '}
+          {onlineNames.length > 0
+            ? onlineNames.map((name, idx) => (
+                <span key={name}>
+                  {idx > 0 ? ', ' : ''}
+                  {name === myName ? <strong>{name} (you)</strong> : name}
+                </span>
+              ))
+            : 'None'}
+        </div>
       </div>
 
       <div className="workspace-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>

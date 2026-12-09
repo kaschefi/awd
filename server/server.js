@@ -84,21 +84,55 @@ app.get('/api/health', (req, res) => {
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
+// Demo 3: Authoritative server-side map of connected clients (ws -> display name)
+const clients = new Map();
+
+function generateInvestigatorName() {
+  const used = new Set(clients.values());
+  let name;
+  do {
+    const num = Math.floor(10 + Math.random() * 90);
+    name = `Investigator-${num}`;
+  } while (used.has(name) && used.size < 90);
+  return name;
+}
+
+function sendJson(ws, payload) {
+  if (ws.readyState === 1) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+function broadcastPresence() {
+  const names = Array.from(clients.values());
+  for (const client of clients.keys()) {
+    sendJson(client, { type: 'presence-updated', names });
+  }
+}
+
 wss.on('connection', (ws) => {
-  console.log('[WS Server] open: client connected');
+  const name = generateInvestigatorName();
+  clients.set(ws, name);
+  console.log(`[WS Server] open: ${name} connected (total: ${clients.size})`);
+
+  sendJson(ws, { type: 'welcome', name });
+  broadcastPresence();
 
   ws.on('message', (data) => {
     const text = data.toString();
-    console.log('[WS Server] message:', text);
-    ws.send(`Ack from server: "${text}"`);
+    console.log(`[WS Server] message from ${name}:`, text);
   });
 
   ws.on('close', (code, reason) => {
-    console.log(`[WS Server] close: code=${code}, reason=${reason.toString() || 'none'}`);
+    clients.delete(ws);
+    console.log(
+      `[WS Server] close: ${name} disconnected (code=${code}, reason=${reason.toString() || 'none'}, total: ${clients.size})`
+    );
+    broadcastPresence();
   });
 
   ws.on('error', (err) => {
-    console.error('[WS Server] error:', err.message);
+    console.error(`[WS Server] error (${name}):`, err.message);
   });
 });
 
